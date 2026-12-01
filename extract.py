@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
+import jellyfish
 import phonenumbers
 
 SOCIAL_HOSTS = {
@@ -110,6 +111,25 @@ ADDRESS_HINTS = (
     "junction",
     "bus stop",
 )
+# A sentence whose subject is the company just named, not the company itself.
+COMPANY_REF_RE = re.compile(
+    r"^(?:the\s+(?:company|firm|business|group|brand)|their|its)\b", re.I
+)
+
+# A grounded answer often ends with the company's fields one per line - "Office
+# address: 66a Aminu Kano Crescent, Wuse 2, Abuja", "Email: HQMA@matildagroup
+# .com" - and those lines carry no name of their own. They belong to the
+# company the answer has just described.
+COMPANY_FIELD_RE = re.compile(
+    r"^(?:(?:office|head\s+office|business|registered|postal|company)\s+)?"
+    r"(?:address|phone|telephone|tel|email|e-mail|website|official\s+website)\s*[:\-]",
+    re.I,
+)
+
+
+def _is_company_field_line(sentence: str) -> bool:
+    return bool(COMPANY_FIELD_RE.match(str(sentence or "").strip()))
+
 OFFICE_WORDS = (
     "office",
     "desk",
@@ -149,7 +169,6 @@ COMPANY_STOPWORDS = {
     "plc",
     "nigeria",
     "company",
-    "group",
     "enterprises",
     "ventures",
     "and",
@@ -227,6 +246,21 @@ def _bare_host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+# Search engines report one page under several subdomains (linkedin.com and
+# ng.linkedin.com). Counted separately, a single namesake became "2 matching
+# profiles" and even a cross-platform confidence signal.
+LOCALE_SUBDOMAINS = {"ng", "m", "uk", "au", "ca", "ie", "za", "gh", "ke"}
+
+
+def _canonical_url(url: str) -> str:
+    """One identity per page, whatever subdomain the result came from."""
+    host = _bare_host(url)
+    parts = host.split(".")
+    if len(parts) > 2 and parts[0] in LOCALE_SUBDOMAINS:
+        host = ".".join(parts[1:])
+    return f"https://{host}{urlparse(url).path.rstrip('/')}"
+
+
 def _is_directory(host: str) -> bool:
     return any(host == bad or host.endswith("." + bad) for bad in DIRECTORY_HOSTS)
 
@@ -289,7 +323,11 @@ def _norm_phone(raw: str) -> str:
 
 def _is_placeholder(digits: str) -> bool:
     """Reject example numbers from tutorials: 8012345678, 8031234567, ..."""
-    if len(set(digits)) <= 4:
+    # Only a number with almost no variety is a tutorial placeholder. A broader
+    # "four distinct digits or fewer" rule threw away Matilda Group's real head
+    # office line, +234 909 999 9343 - the digits 9, 0, 9, 9, 9, 9, 9, 3, 4, 3
+    # hold four values - so the dossier printed a showroom's number instead.
+    if len(set(digits)) <= 2:
         return True
     ascending = "01234567890123456789"
     descending = ascending[::-1]
@@ -313,9 +351,10 @@ def _company_name_from_answer(answer: str) -> str:
     return " ".join(match.group(1).split()) if match else ""
 
 
-def _classify_phone(sentence: str, company_tokens: set[str]) -> str:
+def _classify_phone(sentence: str, company_tokens: set[str], near: bool = False) -> str:
     low = sentence.lower()
-    if _matches_company(low, company_tokens):
+    match = _near_company if near else _matches_company
+    if match(low, company_tokens):
         return "company"
     if any(word in low for word in OFFICE_WORDS):
         return "company"
@@ -329,6 +368,46 @@ def _token_present(token: str, text: str) -> bool:
     if token in text:
         return True
     return len(token) >= 5 and token.endswith("s") and token[:-1] in text
+
+
+NEAR_NAME_SCORE = 0.94
+
+
+def _near_token(token: str, text: str) -> bool:
+    """The same token, allowing the one or two letters a typo changes.
+
+    Collectors type a company name from memory, so "Maltida Group" arrives for
+    "Matilda Group" and exact matching finds nothing at all. Only a long token
+    qualifies, and only against a whole word or that word's opening, because a
+    domain packs the name (matildagroup.com).
+    """
+    if len(token) < 6:
+        return False
+    for chunk in re.split(r"[^a-z0-9]+", text):
+        if len(chunk) < 5:
+            continue
+        for size in (len(token), len(token) + 1, len(token) + 2):
+            head = chunk[:size]
+            if len(head) < len(token):
+                continue
+            if jellyfish.jaro_winkler_similarity(token, head) >= NEAR_NAME_SCORE:
+                return True
+    return False
+
+
+def _near_company(text: str, tokens: set[str]) -> bool:
+    """The company's name with a token misspelt: Matilda for Maltida.
+
+    Only ever a fallback. Every field is read from exactly matched sentences
+    first, so a correctly spelled company is matched as strictly as before and
+    a near miss cannot outrank the real name.
+    """
+    if not tokens:
+        return False
+    return all(
+        _token_present(token, text) or _near_token(token, text)
+        for token in tokens
+    )
 
 
 def _matches_company(text: str, tokens: set[str]) -> bool:
@@ -351,7 +430,19 @@ def _matches_company(text: str, tokens: set[str]) -> bool:
     return all(_token_present(token, text) for token in tokens)
 
 
-def company_domain_from_hits(hits, company: str, answer: str = "") -> str:
+# The answer names the site the company actually runs ("Its official website is
+# https://www.matildaelectronics.com"). Its host does not have to repeat the
+# company name, and without this the best score went to a parked domain that
+# merely carried the name.
+WEBSITE_CLAIM_RE = re.compile(
+    r"(?:official\s+)?(?:website|site)\s*(?:is|:)\s*(?:https?://)?([a-z0-9.\-]+\.[a-z]{2,})",
+    re.I,
+)
+
+
+def company_domain_from_hits(
+    hits, company: str, answer: str = "", near: bool = False
+) -> str:
     """The company's own domain, matched on the hostname itself.
 
     Only a hostname carrying the company name qualifies, and the best match
@@ -370,31 +461,38 @@ def company_domain_from_hits(hits, company: str, answer: str = "") -> str:
     candidates = [
         _bare_host(hit.get("url") or "") for hit in hits or ()
     ] + DOMAIN_RE.findall(answer_low)
+    claimed = {
+        str(host or "").lower().removeprefix("www.")
+        for host in WEBSITE_CLAIM_RE.findall(answer_low)
+    }
 
+    match = _near_company if near else _matches_company
     best, best_score = "", 0
     for host in candidates:
         host = str(host or "").lower()
         if not host or _platform("https://" + host)[0] or _is_directory(host):
             continue
-        if not _matches_company(host, tokens):
+        if not match(host, tokens):
             continue
         score = sum(len(token) for token in tokens if _token_present(token, host))
         if not score:
             continue
         if host in answer_low:
             score += 5
+        if host in claimed:
+            score += 10
         if score > best_score:
             best, best_score = host, score
     return best
 
 
-def _pick_website(answer: str, hits, company: str) -> str:
+def _pick_website(answer: str, hits, company: str, near: bool = False) -> str:
     """The company's own domain, or nothing at all.
 
     A domain that does not carry the company name belongs to some other
     business, and printing it points the collector at a stranger's office.
     """
-    return company_domain_from_hits(hits, company, answer)
+    return company_domain_from_hits(hits, company, answer, near=near)
 
 
 def _clean_address(text: str) -> str:
@@ -455,7 +553,7 @@ def _listed_fields(text: str) -> dict[str, list[str]]:
 QUERY_ECHO_HOSTS = {"exa.ai", "google.com", "bing.com", "duckduckgo.com"}
 
 
-def _listing_fields(hits, company_tokens: set[str]):
+def _listing_fields(hits, company_tokens: set[str], near: bool = False):
     """Labelled fields from a card whose own title names the company.
 
     The company-name check lives on the page title, because the address line
@@ -463,11 +561,12 @@ def _listing_fields(hits, company_tokens: set[str]):
     and Sales Company, 26 mission Hill" is that company's listing; a card for
     another business never matches.
     """
+    match = _near_company if near else _matches_company
     for hit in hits or ():
         if _bare_host(hit.get("url") or "") in QUERY_ECHO_HOSTS:
             continue
         title = str(hit.get("title") or "")
-        if not _matches_company(title.lower(), company_tokens):
+        if not match(title.lower(), company_tokens):
             continue
         fields = _listed_fields(f"{title}. {hit.get('snippet') or ''}")
         if fields:
@@ -490,13 +589,33 @@ def _clean_listed_address(value: str) -> str:
     return _clip(text, 160)
 
 
-def _pick_address(tagged: list[tuple[str, str]], company_tokens: set[str]) -> str:
+def _first_address_clause(sentence: str) -> str:
+    """The first street address of a sentence that lists several.
+
+    "... including locations at 66a Aminu Kano Crescent, Wuse 2, and 51/53 Pa
+    Michael Imoudu Avenue, Gwarinpa" is one sentence with two addresses; the
+    dossier needs the head office one, not the whole tour of showrooms.
+    """
+    match = re.search(r"\b\d+[a-z]?\b", sentence)
+    if not match:
+        return sentence
+    tail = sentence[match.start() :]
+    return re.split(r",?\s+and\s+(?=\d)", tail)[0].strip(" ,.;")
+
+
+def _pick_address(
+    tagged: list[tuple[str, str]],
+    company_tokens: set[str],
+    near: bool = False,
+    company_named: bool = False,
+) -> str:
     """An office address, preferring the answer and the company's own site.
 
     The sentence must also name the company. Without that check the dossier
     reported a different business's street address, taken verbatim from a
     long directory page that merely also mentioned the company.
     """
+    match = _near_company if near else _matches_company
     for allowed in (("answer", "site"), ("hit",)):
         for sentence, kind in tagged:
             if kind not in allowed:
@@ -504,7 +623,7 @@ def _pick_address(tagged: list[tuple[str, str]], company_tokens: set[str]) -> st
             low = sentence.lower()
             if _is_negative(sentence):
                 continue
-            if not _matches_company(low, company_tokens):
+            if not match(low, company_tokens):
                 continue
             if not any(hint in low for hint in ADDRESS_HINTS):
                 continue
@@ -518,13 +637,68 @@ def _pick_address(tagged: list[tuple[str, str]], company_tokens: set[str]) -> st
             if len(cleaned) < 12:
                 continue
             return _clip(cleaned, 240)
+
+    # An answer carries on about the company in the next sentence, whose
+    # subject is a pronoun: "The company maintains multiple showrooms in
+    # Abuja, including locations at 66a Aminu Kano Crescent, Wuse 2". The
+    # answer has already named the company and this sentence names no other
+    # business, so that address is the company's.
+    if company_named:
+        for sentence, kind in tagged:
+            if kind != "answer":
+                continue
+            low = sentence.lower()
+            if _is_negative(sentence):
+                continue
+            if not (COMPANY_REF_RE.match(low) or _is_company_field_line(sentence)):
+                continue
+            if not any(hint in low for hint in ADDRESS_HINTS):
+                continue
+            if not re.search(r"\d", sentence) or "," not in sentence:
+                continue
+            cleaned = _clean_address(_first_address_clause(sentence))
+            if len(cleaned) >= 12:
+                return _clip(cleaned, 240)
+    return ""
+
+
+def _name_key(value) -> str:
+    """A name with its punctuation gone, for comparing against a domain."""
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def _company_key_match(domain: str, company: str) -> bool:
+    """True when the inbox's own domain is the company's name.
+
+    HQMA@matildagroup.com belongs to Matilda Group; info@matildaco.com is a
+    Canadian toy seller and info@maltasgroup.com a Los Angeles contractor. The
+    whole name is compared as one key, so a shared first word is not enough.
+    """
+    label = _name_key(str(domain or "").split(".")[0])
+    key = _name_key(company)
+    if not label or len(key) < 6:
+        return False
+    return jellyfish.jaro_winkler_similarity(key, label) >= NEAR_NAME_SCORE
+
+
+def _claimed_website(answer: str) -> str:
+    """The domain the answer itself calls the company's official website."""
+    for host in WEBSITE_CLAIM_RE.findall(str(answer or "").lower()):
+        host = str(host or "").removeprefix("www.")
+        if host and not _is_directory(host):
+            return host
     return ""
 
 
 def _pick_about(
-    tagged, company_tokens: set[str], person_tokens: set[str], address: str
+    tagged,
+    company_tokens: set[str],
+    person_tokens: set[str],
+    address: str,
+    near: bool = False,
 ) -> str:
     """One sentence describing the business, not the subject's job title."""
+    match = _near_company if near else _matches_company
     for sentence, kind in tagged:
         if kind not in ("answer", "site"):
             continue
@@ -533,7 +707,7 @@ def _pick_about(
             continue
         if address and sentence in address:
             continue
-        if not _matches_company(low, company_tokens):
+        if not match(low, company_tokens):
             continue
         if any(token in low for token in person_tokens):
             continue
@@ -571,15 +745,14 @@ def _collect_social_links(
         clean = url.split("?")[0].split("#")[0].rstrip("/,.;:")
         if not clean:
             continue
-        # www and non-www forms of one page are the same lead.
-        path_only = urlparse(clean).path.rstrip("/")
-        canon = f"https://{_bare_host(clean)}{path_only}"
+        # www, ng and m forms of one page are the same lead.
+        canon = _canonical_url(clean)
         if canon.lower() in seen:
             continue
         seen.add(canon.lower())
         clean = canon
 
-        path = path_only.lower()
+        path = urlparse(canon).path.lower()
         title_low = str(title or "").lower()
 
         if _is_post_link(path):
@@ -663,11 +836,33 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
     person_emails: list[str] = []
     company_emails: list[str] = []
 
-    website = _pick_website(answer, hits, company_name)
-    company_domain = website
-    address = _pick_address(tagged, company_tokens)
+    # A collector types the company from memory, so the sources may spell it
+    # differently ("Maltida" for "Matilda"). When the name as typed appears
+    # nowhere outside the "not found" sentences, a near miss is allowed - and
+    # then for the whole trace, so a company number is never filed as the
+    # subject's own. A correct spelling is matched exactly, as before.
+    corpus_low = " ".join(
+        sentence for sentence, _kind in tagged if not _is_negative(sentence)
+    ).lower()
+    loose = bool(company_tokens) and not _matches_company(corpus_low, company_tokens)
+    company_match = _near_company if loose else _matches_company
 
-    for index, (sentence, _kind) in enumerate(tagged):
+    website = (
+        _pick_website(answer, hits, company_name)
+        or _claimed_website(answer)
+        or _pick_website(answer, hits, company_name, near=loose)
+    )
+    company_domain = website
+    answer_low = str(answer or "").lower()
+    company_named = bool(company_tokens) and (
+        _matches_company(answer_low, company_tokens)
+        or _near_company(answer_low, company_tokens)
+    )
+    address = _pick_address(tagged, company_tokens) or _pick_address(
+        tagged, company_tokens, near=loose, company_named=company_named
+    )
+
+    for index, (sentence, kind) in enumerate(tagged):
         low = sentence.lower()
 
         relevant = (
@@ -676,6 +871,9 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
             or any(word in low for word in OFFICE_WORDS)
             or "whatsapp" in low
             or any(word in low for word in PERSON_WORDS)
+            # "Phone: +234 909 999 9343" on a line of its own, in an answer
+            # that names the company, is the company's line.
+            or (company_named and _is_company_field_line(sentence))
         )
 
         # A sentence that carries one word of the company name but not the
@@ -684,8 +882,11 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         names_person = any(token in low for token in person_tokens)
         other_business = (
             any(token in low for token in company_tokens)
-            and not _matches_company(low, company_tokens)
+            and not company_match(low, company_tokens)
             and not names_person
+            # "Email: HQMA@matildagroup.com" carries one word of the name and
+            # no more; it is the company's own line, not a stranger's.
+            and not (company_named and _is_company_field_line(sentence))
         )
 
         if relevant and not other_business:
@@ -698,13 +899,15 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
                 number = _norm_phone(raw)
                 if not number:
                     continue
-                if _classify_phone(sentence, company_tokens) == "company":
+                if input_digits and re.sub(r"\D", "", number) == input_digits:
+                    # Already printed in the header as the subject's number.
+                    continue
+                if _classify_phone(sentence, company_tokens, near=loose) == "company" or (
+                    company_named and _is_company_field_line(sentence)
+                ):
                     bucket = company_phones
                 elif is_whatsapp:
                     bucket = whatsapp
-                elif input_digits and re.sub(r"\D", "", number) == input_digits:
-                    # Already printed in the header as the subject's number.
-                    continue
                 else:
                     bucket = phones
                 if number not in bucket:
@@ -714,6 +917,12 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
             clean = email.lower().strip(".,;:")
             domain = clean.rsplit("@", 1)[-1]
             if company_domain and (domain == company_domain or domain.endswith("." + company_domain)):
+                bucket = company_emails
+            elif kind == "answer" and _company_key_match(domain, company_name):
+                # The answer's own inbox line is the company's even when the
+                # website search came back empty: HQMA@matildagroup.com. An
+                # inbox found on some page must be on the company's domain,
+                # or it is the toy seller's contact address.
                 bucket = company_emails
             elif domain in FREEMAIL_DOMAINS:
                 # A freemail inbox is unowned evidence: it reaches Contact
@@ -735,23 +944,26 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
     # and landline, and its fields are already labelled, so no sentence has to
     # be guessed at. Only fills what the answer and the site left empty.
     listed_addresses: list[str] = []
-    for fields in _listing_fields(hits, company_tokens):
-        for label, values in fields.items():
-            if "address" not in label:
-                continue
-            for value in values:
-                candidate = _clean_listed_address(value)
-                if candidate:
-                    listed_addresses.append(candidate)
-        if not company_phones:
+    for near in ((loose,) if loose else (False,)):
+        for fields in _listing_fields(hits, company_tokens, near=near):
             for label, values in fields.items():
-                if not any(key in label for key in ("telephone", "phone", "tel", "mobile")):
+                if "address" not in label:
                     continue
                 for value in values:
-                    for raw in PHONE_RE.findall(value):
-                        number = _norm_phone(raw)
-                        if number and number not in company_phones:
-                            company_phones.append(number)
+                    candidate = _clean_listed_address(value)
+                    if candidate:
+                        listed_addresses.append(candidate)
+            if not company_phones:
+                for label, values in fields.items():
+                    if not any(key in label for key in ("telephone", "phone", "tel", "mobile")):
+                        continue
+                    for value in values:
+                        for raw in PHONE_RE.findall(value):
+                            number = _norm_phone(raw)
+                            if number and number not in company_phones:
+                                company_phones.append(number)
+        if listed_addresses or company_phones:
+            break
 
     # One card prints the street only, another the full line with the road and
     # state; the most complete address is the useful one.
@@ -762,6 +974,11 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         answer, hits, person_tokens, company_tokens, surname
     )
 
+    # One number cannot be both the subject's and the company's: a switchboard
+    # line picked up from a sentence about the company stays in its block.
+    phones = [number for number in phones if number not in company_phones]
+    whatsapp = [number for number in whatsapp if number not in company_phones]
+
     return {
         "person": {
             "phones": phones,
@@ -771,7 +988,8 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         },
         "company": {
             "name": company_name,
-            "about": _pick_about(tagged, company_tokens, person_tokens, address),
+            "about": _pick_about(tagged, company_tokens, person_tokens, address)
+            or _pick_about(tagged, company_tokens, person_tokens, address, near=True),
             "website": website,
             "address": address,
             "phones": company_phones,

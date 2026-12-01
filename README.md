@@ -308,7 +308,8 @@ can open. A field no source supports stays empty and the dossier says so.
 - **Social links** — split into person vs company by handle and by page title,
   with `www.`/non-`www.` forms treated as one link, up to two per platform.
 - **Website** — only a hostname carrying every significant word of the company
-  name, and never a directory or social/professional-network host.
+  name, or the domain the answer itself calls the official website, and never a
+  directory or social/professional-network host.
 - **Address** — a sentence from the answer or the company site containing a
   street/estate/plot hint, a digit, a comma or a state, with the lead-in and any
   glued-on "and its phone…" clause stripped. When a page's own title names the
@@ -321,7 +322,24 @@ can open. A field no source supports stays empty and the dossier says so.
   Farms Limited" of Benin City, which used to supply a stranger's street
   address, three phone lines and a US LinkedIn page. A search engine's own
   results page is skipped as a listing, because its title is the query echoed
-  back and so carries the company name by construction.
+  back and so carries the company name by construction. "Group" counts as a
+  significant word: dropping it left "Matilda" alone as the key, and every
+  Matilda business in the results then looked like the one traced.
+- **Misspelt company names** — nobody types a company name exactly, so when the
+  name as typed appears nowhere outside the "not found" sentences, a token
+  within one or two letters is accepted too ("Maltida Group" → "Matilda
+  Group") and the whole trace runs on that reading, so a company number is
+  never filed as the subject's own. A correctly spelled name still goes through
+  the strict match, and the near spelling never outranks it.
+- **Labelled company lines** — a grounded answer often ends with the company's
+  fields one per line (`Office address: …`, `Phone: …`, `Email: …`). Those lines
+  carry no company name, so they count only when the answer has already named
+  the company, and a company phone line is never also reported as the subject's
+  number.
+- **One page, one lead** — `linkedin.com/in/x` and `ng.linkedin.com/in/x` are the
+  same profile. They are deduplicated, and the cross-platform confidence signal
+  needs two different platforms, not two URLs: two copies of one namesake used
+  to read as "2 matching profiles — high identity confidence".
 - **About** — one sentence that mentions the company, does not mention the
   subject, and reads like a description ("is a", "provides", "supplies",
   "distributes"…).

@@ -361,7 +361,18 @@ traced person.
   longer takes the street address, phone lines and LinkedIn page of "Grace
   Jacobs Farms Limited" (Benin City). A business whose sources only ever print a
   shortened name now shows the empty-block line instead of another firm's
-  details.
+  details. "Group" is significant, so "Matilda Group" is not matched by
+  "Matilda & Co." or "Matilda Cloud"; a company whose sources never say
+  "Group" now loses those details rather than borrowing them.
+- A misspelt company name is read twice: strictly, then within one or two
+  letters per word when the typed spelling appears nowhere in the sources.
+  That second reading is trace-wide, which is why "Maltida Group" now returns
+  the Wuse 2 address and +234 909 999 9343 instead of a showroom line filed
+  under the subject's contact details.
+- A phone number with few distinct digits is real: the placeholder filter used
+  to reject anything with four distinct digits or fewer, which threw away
+  +234 909 999 9343 (9, 0, 3, 4). It now rejects only near-constant numbers and
+  ascending/descending runs like 8012345678.
 
 ## Open decisions
 
@@ -375,6 +386,8 @@ traced person.
    `access.grant_plan`. A provider can replace the transfer later without
    touching the quota logic.
 3. **Ranking quality** — namesake profiles with a different surname still leak
-   into the top matches. Emails are safer: a freemail address needs its
+   into the top matches. Two tokens out of three is still enough for a social
+   link, so "Bilyaminu Yakubu Hassan" keeps `bilyaminu-y-hassan` and
+   `hassan-bilyaminu`; they are plausible readings of the name, not proof. Emails are safer: a freemail address needs its
    sentence or page to carry the subject's whole name, and a surname-only
    social handle is dropped once a full-name link exists.

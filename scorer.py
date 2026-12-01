@@ -11,6 +11,7 @@ import re
 import jellyfish
 
 import config
+import extract
 
 # A token on the page counts as the debtor's name token from this Jaro-Winkler
 # score upwards; below it, the page simply does not carry that part of the name.
@@ -216,21 +217,44 @@ def score_hit(hit: dict, profile: dict, input_ctx: dict) -> dict:
     return {"score": score, "reasons": reasons}
 
 
+def _platform_key(hit: dict) -> str:
+    """The site a hit came from: LinkedIn, Facebook, or the bare host."""
+    return str(hit.get("site") or "").strip().lower() or extract._bare_host(
+        hit.get("url") or ""
+    )
+
+
 def rank_hits(hits, profiles_by_url, input_ctx) -> list[dict]:
     """Score and sort hits, dropping anything under the report threshold."""
-    counts: dict[str, int] = {}
+    # One page arrives more than once (linkedin.com and ng.linkedin.com). Read
+    # twice it reported a single namesake as "2 matching profiles", and the
+    # two copies of one username counted as "same username on 2+ platforms" -
+    # the reason a dossier that found nobody still claimed high confidence.
+    unique: list[dict] = []
+    seen_pages: set[str] = set()
     for hit in hits or ():
+        url = str(hit.get("url") or "").strip()
+        page = extract._canonical_url(url) if url else ""
+        if page and page in seen_pages:
+            continue
+        if page:
+            seen_pages.add(page)
+        unique.append(hit)
+
+    # A cross-platform signal needs different platforms, not different URLs.
+    platforms: dict[str, set[str]] = {}
+    for hit in unique:
         username = str(hit.get("username") or "").strip().lower()
         if username:
-            counts[username] = counts.get(username, 0) + 1
+            platforms.setdefault(username, set()).add(_platform_key(hit))
 
     context = dict(input_ctx or {})
     context["cross_platform_usernames"] = {
-        username for username, count in counts.items() if count >= 2
+        username for username, sites in platforms.items() if len(sites) >= 2
     }
 
     ranked: list[dict] = []
-    for hit in hits or ():
+    for hit in unique:
         profile = (profiles_by_url or {}).get(hit.get("url"), {})
         result = score_hit(hit, profile, context)
         if result["score"] < config.MIN_SCORE_TO_REPORT:
