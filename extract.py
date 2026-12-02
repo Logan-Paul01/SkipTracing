@@ -419,6 +419,10 @@ def _near_token(token: str, text: str) -> bool:
     for chunk in re.split(r"[^a-z0-9]+", text):
         if len(chunk) < 5:
             continue
+        # "Collections" is not a misspelling of "Collection": the plural is a
+        # different business, and its number is not this company's.
+        if chunk in (token + "s", token + "es"):
+            continue
         for size in (len(token), len(token) + 1, len(token) + 2):
             head = chunk[:size]
             if len(head) < len(token):
@@ -441,6 +445,25 @@ def _near_company(text: str, tokens: set[str]) -> bool:
         _token_present(token, text) or _near_token(token, text)
         for token in tokens
     )
+
+
+def _company_phone_match(text: str, tokens: set[str], near: bool = False) -> bool:
+    """Is this sentence about the company, for the purpose of a phone line?
+
+    Phone numbers are held to a stricter rule than prose fields: the name must
+    appear whole, or a long distinctive word may be misspelt ("Maltida" for
+    "Matilda"). A plural or other word form is a different business, so its
+    line is never filed as this company's.
+    """
+    if not tokens:
+        return False
+    words = set(re.split(r"[^a-z0-9]+", text))
+    for token in tokens:
+        if token in words:
+            continue
+        if not near or not _near_token(token, text):
+            return False
+    return True
 
 
 def _matches_company(text: str, tokens: set[str]) -> bool:
@@ -917,11 +940,7 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         # as typed. "Feyikemi Collection" and "Feyikemi Collections" are two
         # businesses, and the plural form's line belongs to the other one; the
         # plural tolerance is kept for prose fields, never for a phone number.
-        company_here = (
-            company_match(low, company_tokens)
-            if loose
-            else bool(company_tokens) and all(token in low for token in company_tokens)
-        )
+        company_here = _company_phone_match(low, company_tokens, near=loose)
         other_business = (
             any(token in low for token in company_tokens)
             and not company_here

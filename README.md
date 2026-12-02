@@ -76,7 +76,7 @@ Sources scanned    N public pages (or variations tested in fallback mode)
    and "No public address, phone or page found for this company." when the
    name is entered but no source carries the whole name
 
-🏅 N matching profiles — open them with the button below
+🏅 N public pages worth a look — open them with the button below
 
 Suggested next action: one line derived from the top match's reasons
 ```
@@ -85,7 +85,7 @@ Under the message sit two stacked inline buttons. Tapping one **edits the same
 message** — nothing new is sent, so a collector's chat does not fill up with
 screenshots of the same trace:
 
-- **🏅 Top matching profiles** — 🥇 Site — score/100, display name, quoted
+- **🏅 Pages to review** — 🥇 Site — match score/100, display name, quoted
   snippet, URL and reasons. Three cards when the dossier already carries
   structured contact or company data, eight when the evidence is thin.
 - **🏦 Associated bank** — a feature question, not a lookup. It explains in
@@ -117,7 +117,7 @@ a code change.
   search costs nothing.
 - **Nothing found costs nothing.** A trace that comes back empty (no profile
   above the reporting floor, no contact detail, and no company address, phone,
-  website or social page) is delivered with `🟢 No public record found` and the
+  website or social page) is delivered with `🟢 Nothing public came back` and the
   balance is left untouched. A company that exists is a finding, so the usual
   "person not found, business found" dossier still counts.
 - Each dossier is followed by one short receipt line (`🎟 9 of 10 free searches

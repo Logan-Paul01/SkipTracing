@@ -107,7 +107,7 @@ Flow in `bot.py`:
    nothing, and `formatter.findings()` decides whether an empty result is
    charged: no profile above the reporting floor, no contact detail and no
    company address/phone/website/social means the message carries
-   `🟢 No public record found` and the balance is untouched. A company that
+   `🟢 Nothing public came back` and the balance is untouched. A company that
    exists is a finding, so "person not found, business found" still counts.
 3. A one-line receipt follows each dossier (`🎟 9 of 10 free searches left.`).
 4. `/plan` repeats that accounting on demand: free searches used and left on
@@ -115,8 +115,8 @@ Flow in `bot.py`:
    free searches still in hand). Owner accounts are told searches are not
    counted.
 
-Each dossier is one message with two stacked buttons — **🏅 Top matching
-profiles** and **🏦 Associated bank** — and each opens by editing that same
+Each dossier is one message with two stacked buttons — **🏅 Pages to review**
+and **🏦 Associated bank** — and each opens by editing that same
 message, with **⬅️ Back to dossier** to return. Views are held in memory under
 a short token for six hours (`VIEWS` in `bot.py`), only open for the account
 that ran the trace, and old buttons say the dossier expired after a restart.
