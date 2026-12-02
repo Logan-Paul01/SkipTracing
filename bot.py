@@ -185,7 +185,7 @@ def _view_markup(token: str) -> InlineKeyboardMarkup:
     markup = InlineKeyboardMarkup()
     markup.add(
         InlineKeyboardButton(
-            "🏅 Top matching profiles", callback_data=f"pv:{token}:prof"
+            "🏅 Pages to review", callback_data=f"pv:{token}:prof"
         )
     )
     markup.add(
@@ -1099,9 +1099,9 @@ async def run_search(uid, user_input) -> dict:
 def _nothing_found_text(uid: int) -> str:
     """Said when a trace came back empty, so the credit is clearly untouched."""
     text = (
-        "🟢 <b>No public record found</b>\n"
-        "Nothing usable came back for this subject, so this search was "
-        "<b>not</b> taken from your balance."
+        "🟢 <b>Nothing public came back</b>\n"
+        "The search returned nothing usable for this subject, so this search "
+        "was <b>not</b> taken from your balance."
     )
     note = access.receipt(uid)
     return f"{text}\n\n{note}" if note else text

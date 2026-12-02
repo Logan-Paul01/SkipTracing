@@ -211,6 +211,39 @@ def _is_negative(sentence: str) -> bool:
     return any(phrase in low for phrase in NEGATIVE_PHRASES)
 
 
+# A sentence about other businesses or namesakes is not evidence either. An
+# answer that could not find the subject often lists the numbers of pages that
+# merely share its words ("Other Omobolaji Oladipo profiles list +234 813 ..."),
+# and those are strangers' lines, filed as the subject's own.
+OTHER_SUBJECT_PHRASES = (
+    "other people",
+    "other profiles",
+    "other businesses",
+    "other companies",
+    "other firms",
+    "other listings",
+    "other results",
+    "namesake",
+    "same name",
+    "similar name",
+    "similar business",
+    "similar compan",
+    "similar profile",
+    "unrelated",
+    "lookalike",
+    "not the same person",
+    "different person",
+)
+OTHER_SUBJECT_RE = re.compile(r"^(?:other|another|similar|namesake|unrelated)\b", re.I)
+
+
+def _is_other_subject(sentence: str) -> bool:
+    low = str(sentence or "").lower()
+    return bool(OTHER_SUBJECT_RE.match(low)) or any(
+        phrase in low for phrase in OTHER_SUBJECT_PHRASES
+    )
+
+
 def _sentences(text: str) -> list[str]:
     """Split prose into sentences, keeping bullet-style lines separate.
 
@@ -890,6 +923,11 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         )
 
         if relevant and not other_business:
+            # A sentence that reports what it could not find, or that lists
+            # numbers for other businesses or namesakes, is about those pages.
+            # Its numbers are left out of the dossier rather than labelled.
+            if _is_negative(sentence) or _is_other_subject(sentence):
+                continue
             is_whatsapp = "whatsapp" in low
             for raw in PHONE_RE.findall(sentence):
                 digits = re.sub(r"\D", "", raw)

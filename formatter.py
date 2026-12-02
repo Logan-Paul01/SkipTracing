@@ -47,9 +47,9 @@ REASON_SKIP = (
     "profile has both a display name and a bio",
 )
 REASON_LABELS = (
-    (r"^name similarity (\d+)%$", r"Name match \1%"),
-    (r"^company mentioned in bio.*$", "Company in bio"),
-    (r"^phone number appears in profile text$", "Phone in profile"),
+    (r"^name similarity (\d+)%$", r"Name similarity \1%"),
+    (r"^company mentioned in bio.*$", "Company named on page"),
+    (r"^phone number appears in profile text$", "Phone appears on page"),
     (r"^username is the debtor's phone number$", "Handle is the phone number"),
     (r"^location matches \((.+)\)$", r"Location \1"),
     (r"^location partially matches \((.+)\)$", r"Location near \1"),
@@ -156,7 +156,7 @@ def _next_action(matches: list[dict]) -> str:
     if "phone number appears" in reasons:
         return "verify before calling"
     if "2+ platforms" in reasons:
-        return "high identity confidence"
+        return "several signals agree — still a lead to check"
     if "login wall" in reasons:
         return "try manual LinkedIn search"
     return "manually review the top match before acting"
@@ -348,7 +348,7 @@ def _match_blocks(matches: list[dict], limit: int) -> list[list[str]]:
             display_name = _pretty_handle(display_name) or display_name
         raw_url = str(match.get("url") or "").strip()
 
-        block = [f"{medal} <b>{site}</b> — {score}/100"]
+        block = [f"{medal} <b>{site}</b> — match score {score}/100, a lead only"]
         if display_name:
             block.append(f"<b>{html.escape(display_name)}</b>")
 
@@ -442,13 +442,14 @@ def format_dossier(
 
     found = findings(structured, matches)
     if found["profiles"]:
-        label = "profile" if found["profiles"] == 1 else "profiles"
+        label = "page" if found["profiles"] == 1 else "pages"
         body.append(
-            f"🏅 <b>{found['profiles']} matching {label}</b> — open them with "
-            "the button below."
+            f"🏅 <b>{found['profiles']} public {label} worth a look</b> — open "
+            "them with the button below. Each one is a lead to check, not proof "
+            "of identity."
         )
     else:
-        body.append("🏅 No qualifying public profile found in the sources.")
+        body.append("🏅 No public profile worth reporting turned up in the sources.")
     body.append("")
 
     tail = [f"<b>Suggested next action:</b> {html.escape(_next_action(matches))}"]
@@ -501,16 +502,16 @@ def format_profiles(matches, limit=None) -> str:
         limit = MAX_MATCHES
 
     lines = [
-        "🏅 <b>Top matching profiles</b>",
-        "<i>Highest-confidence public pages first</i>",
+        "🏅 <b>Public pages to review</b>",
+        "<i>Most shared details first — each one is a lead, not proof</i>",
         "",
     ]
 
     blocks = _match_blocks(matches, limit)
     if not blocks:
         lines.append(
-            "No public profile cleared the reporting floor for this subject. "
-            "A namesake's page or a company page is not the person."
+            "Nothing public turned up for this subject. A namesake's page or a "
+            "company page is not the person."
         )
         return "\n".join(lines)
 
