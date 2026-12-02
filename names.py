@@ -171,25 +171,113 @@ def _clean_username(value: str) -> str:
     return value.strip("._-")
 
 
-def generate_usernames(full_name, phone_variants) -> list[str]:
-    """Generate candidate public usernames from a name and phone variants."""
-    first, last = split_name(full_name)
+def _name_pairs(tokens) -> list[tuple[str, str]]:
+    """The (given, surname) readings of a name typed in any order.
 
-    first_variants = _rank_tokens(
-        first, _orthographic_variants(first), config.MAX_NAME_VARIATIONS
+    Collectors usually send three names and the order is not guaranteed:
+    ``first middle surname`` and ``surname first middle`` both arrive. The last
+    token is the most likely surname, so that reading comes first; every other
+    token is then tried as the surname, with the remaining tokens as the given
+    name, so a reversed entry still produces handles.
+    """
+    tokens = [token for token in tokens or () if token]
+    if not tokens:
+        return []
+    if len(tokens) == 1:
+        return [(tokens[0], "")]
+
+    pairs = [(" ".join(tokens[:-1]), tokens[-1])]
+    for index in range(len(tokens) - 1):
+        given = " ".join(
+            token for position, token in enumerate(tokens) if position != index
+        )
+        pairs.append((given, tokens[index]))
+
+    seen: set[tuple[str, str]] = set()
+    unique: list[tuple[str, str]] = []
+    for pair in pairs:
+        if pair not in seen:
+            seen.add(pair)
+            unique.append(pair)
+    return unique
+
+
+# Handle shapes for the most likely reading of the name, then a shorter set for
+# the other readings so the cap is not spent on unlikely combinations.
+_PATTERNS_FULL = (
+    "{f}{l}",
+    "{f}.{l}",
+    "{f}_{l}",
+    "{l}{f}",
+    "{f0}{l}",
+    "{f}{l0}",
+    "{l}{f0}",
+)
+_PATTERNS_SHORT = ("{f}{l}", "{f}.{l}", "{l}{f}")
+
+
+def _pair_usernames(
+    add, given, surname, patterns, given_limit, surname_limit, budget
+):
+    """Add the handles for one (given, surname) reading of the name.
+
+    ``budget`` is how many handles this reading may add, so each reading of a
+    three-part name gets its own room under the overall cap instead of the
+    first reading filling it.
+    """
+    given_tokens = [token for token in (given or "").split() if token]
+    if not given_tokens or not surname:
+        return
+
+    added = 0
+
+    surname_variants = _rank_tokens(
+        surname, _orthographic_variants(surname), surname_limit
     )
-    last_variants = (
-        _rank_tokens(last, _orthographic_variants(last), config.MAX_SURNAME_VARIATIONS)
-        if last
-        else []
-    )
+    # The whole given name first (first-middle as typed), then each token on
+    # its own, so a surname-first entry still yields handles.
+    candidates = ["".join(given_tokens)] + given_tokens
+    for candidate in candidates:
+        variants = _rank_tokens(
+            candidate, _orthographic_variants(candidate), given_limit
+        )
+        for first_var in variants:
+            if not first_var:
+                continue
+            for last_var in surname_variants:
+                if not last_var:
+                    continue
+                for pattern in patterns:
+                    if add(
+                        pattern.format(
+                            f=first_var,
+                            l=last_var,
+                            f0=first_var[0],
+                            l0=last_var[0],
+                        )
+                    ):
+                        added += 1
+                        if added >= budget:
+                            return
+
+
+def generate_usernames(full_name, phone_variants) -> list[str]:
+    """Generate candidate public usernames from a name and phone variants.
+
+    The name may arrive as two or three tokens in either order, so every
+    reading of it is used: the bot cannot know which token is the surname for
+    that person.
+    """
+    pairs = _name_pairs(str(full_name or "").strip().split())
 
     usernames: list[str] = []
 
-    def add(value: str) -> None:
+    def add(value: str) -> bool:
         cleaned = _clean_username(value)
         if len(cleaned) >= 3 and cleaned not in usernames:
             usernames.append(cleaned)
+            return True
+        return False
 
     # Phone-derived handles go first: they are the most specific signal, and
     # the name combinations below would otherwise fill the cap.
@@ -203,17 +291,30 @@ def generate_usernames(full_name, phone_variants) -> list[str]:
         elif digits.startswith("0"):
             add(digits[1:])
 
-    for first_var in first_variants:
-        if not last_variants:
-            add(first_var)
+    for index, (given, surname) in enumerate(pairs):
+        if not surname:
+            for token in given.split():
+                for variant in _rank_tokens(
+                    token,
+                    _orthographic_variants(token),
+                    config.MAX_NAME_VARIATIONS,
+                ):
+                    add(variant)
             continue
-        for last_var in last_variants:
-            add(first_var + last_var)
-            add(first_var + "." + last_var)
-            add(first_var + "_" + last_var)
-            add(last_var + first_var)
-            add(first_var[0] + last_var)
-            add(first_var + last_var[0])
-            add(last_var + first_var[0])
+        # Split what is left of the cap evenly over the readings that are
+        # still to come, so a reversed name still gets its own handles.
+        budget = max(1, (config.MAX_USERNAMES - len(usernames)) // (len(pairs) - index))
+        if index == 0:
+            _pair_usernames(
+                add,
+                given,
+                surname,
+                _PATTERNS_FULL,
+                config.MAX_NAME_VARIATIONS,
+                config.MAX_SURNAME_VARIATIONS,
+                budget,
+            )
+        else:
+            _pair_usernames(add, given, surname, _PATTERNS_SHORT, 1, 2, budget)
 
     return usernames[: config.MAX_USERNAMES]

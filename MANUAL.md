@@ -24,7 +24,7 @@ lookups, BVN/NIN data.
 | `bot.py` | Telebot handlers, the 5-step conversation, the pipeline call, the hidden `/broadcast`, plain-text fallback when Telegram rejects HTML |
 | `config.py` | Every runtime setting and tunable, from env or an optional `.env` |
 | `access.py` | Per-account search allowance, the waitlist and manual-payment offer, `/stats` counters, and the `/broadcast` owner |
-| `db.py` | SQLite: `searches`/`matches` audit log, `users` accounts, `meta` key/value |
+| `db.py` | SQLite: `searches`/`matches` audit log, `users` accounts, `feedback`, `meta` key/value |
 | `normalizer.py` | Nigerian phone parsing → E.164, digit variants, carrier/region metadata |
 | `names.py` | Rule-based + soundex/metaphone/nysiis handle candidates |
 | `websearch.py` | The search engine: Exa/Tavily queries, grounded answer, company-site fetch |
@@ -91,8 +91,8 @@ it shows how many collectors got as far as being asked to pay, and
 
 ## Search allowance, waitlist and manual payment
 
-Current policy: **10 free searches per account, then SkipTrace Premium — ₦200
-for 30 days, up to 20 dossiers.** All four numbers are environment variables
+Current policy: **10 free searches per account, then SkipTrace Premium — ₦500
+for 30 days, up to 30 dossiers.** All four numbers are environment variables
 (`FREE_SEARCHES`, `PLAN_PRICE_NGN`, `PLAN_SEARCHES`, `PLAN_DAYS`), so the offer
 can change without a release. A plan is a 30-day pass rather than an
 auto-renewing subscription until billing exists.
@@ -140,7 +140,7 @@ what makes a thin result feel like a dead end.
 `/premium` (and the paywall) prints the offer plus the bank, account name and
 account number from `PAYMENT_BANK`, `PAYMENT_ACCOUNT_NAME` and
 `PAYMENT_ACCOUNT_NUMBER` — never hardcoded, so the account can change with the
-server's secrets. The collector transfers ₦200 and sends `/paid`, which asks for
+server's secrets. The collector transfers ₦500 and sends `/paid`, which asks for
 the **sender name** on the transfer; a receipt screenshot is accepted in the same
 state (forwarded to the owner by file id, never downloaded or stored).
 
@@ -150,7 +150,7 @@ That claim arrives as one card for the operator:
 💳 Payment claim
 @collector · 123456789
 Sender: ADEBAYO TUNDE
-Plan: ₦200 · 30 days · 20 searches
+Plan: ₦500 · 30 days · 30 searches
 [✅ Activate] [❌ Not found]
 ```
 
@@ -172,10 +172,22 @@ python3 -c "import db; [print(c) for c in db.pending_claims()]"   # waiting clai
 counts as a payer. `access.grant_searches(uid, n)` adds plain credits with no
 period, for a goodwill top-up, and does not count as a purchase.
 
-Demand gate: the offer stays at ₦200 until **30% of accounts have paid**, then
-the price moves to ₦500 together with a new feature. `/stats` is the readout.
+Demand gate: the offer stays at ₦500 until **30% of accounts have paid**; only
+then is the next feature built at this price. `/stats` is the readout.
 
 The owner (see below) is exempt from the quota so the bot can always be tested.
+
+## Feedback: /feedback
+
+`/feedback` is the one open channel from collectors back to the operator.
+
+- `/feedback <text>` stores the note immediately; `/feedback` alone asks for it in
+  the next message, so a longer answer is possible. `/cancel` stops.
+- Each note is one row in the `feedback` table (account, username, body capped at
+  1500 characters, timestamp) and is forwarded to the operator as a
+  `🗣 New feedback` card. With no owner claimed yet the note is still stored.
+- `/stats` counts the notes as `Feedback messages`.
+- Nothing about the debtor is involved: feedback is about the bot itself.
 
 ## Hidden operator command: /broadcast
 
@@ -376,11 +388,11 @@ traced person.
 
 ## Open decisions
 
-1. **Launch pricing** — ₦200 / 30 days / 20 searches is the demand test, sold
+1. **Launch pricing** — ₦500 / 30 days / 30 searches is the demand test, sold
    through the waitlist with a manual transfer. It is deliberately inside the
    free Exa credit; at paid API rates (≈₦70 per company trace) the worst case
    costs more than the price. Go/no-go: 30% of accounts paying, read from
-   `/stats`. If it passes, move to ₦500 with a new feature. If the free credit
+   `/stats`. If it passes, add the next feature at the same price. If the free credit
    runs out first, cut the per-trace query count as well as raising the price.
 2. **Payment provider** — none; manual transfer plus `/paid` and
    `access.grant_plan`. A provider can replace the transfer later without

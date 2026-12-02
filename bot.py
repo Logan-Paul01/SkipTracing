@@ -67,7 +67,8 @@ WELCOME_TEXT = (
     "4. Company (optional)\n"
     "5. City/state (optional)\n\n"
     f"{access.welcome_line()}\n"
-    "/plan shows what is left, /premium how to pay.\n\n"
+    "/plan shows what is left, /premium how to pay.\n"
+    "/feedback tells us what to build next.\n\n"
     "Only public profiles are searched. The number is used to match "
     "profiles, never as a search query, and the bot never messages or calls "
     "anyone.\n"
@@ -423,7 +424,8 @@ def cmd_trace(message):
     STATE[uid]["step"] = "name"
     bot.send_message(
         message.chat.id,
-        "Step 1/5 — Send the debtor's <b>full name</b> (first and surname).",
+        "Step 1/5 — Send the debtor's <b>full name</b> — first, middle "
+        "and surname, in any order.",
         parse_mode="HTML",
     )
 
@@ -468,6 +470,84 @@ def cmd_plan(message):
     db.touch_user(uid, getattr(message.from_user, "username", "") or "")
     _reset(uid)
     bot.send_message(message.chat.id, access.plan_text(uid), parse_mode="HTML")
+
+
+FEEDBACK_PROMPT = (
+    "🗣 <b>Your feedback</b>\n\n"
+    "Tell me what you need, what is missing, or what would make a dossier "
+    "better — a feature, a field, anything that slowed you down.\n\n"
+    "Write it in your own words. /cancel to stop."
+)
+
+FEEDBACK_THANKS = (
+    "✅ <b>Received — thank you.</b>\n\n"
+    "Your note goes straight to the operator and shapes what gets built next."
+)
+
+
+def _notify_owner_of_feedback(uid: int, username: str, body: str) -> None:
+    """Forward one feedback message to the operator, if one is set."""
+    owner = access.owner_id()
+    if not owner or owner == uid:
+        return
+    label = f"@{username}" if username else "no username"
+    text = (
+        "🗣 <b>New feedback</b>\n"
+        f"{html.escape(label)} · <code>{uid}</code>\n\n"
+        f"{html.escape(body)}"
+    )
+    try:
+        bot.send_message(
+            owner, text, parse_mode="HTML", disable_web_page_preview=True
+        )
+    except Exception:  # noqa: BLE001 - stored feedback is not lost to a dead chat
+        logger.warning("Could not forward feedback to the operator")
+
+
+def _save_feedback(message, body: str) -> None:
+    """Store the feedback, thank the collector, hand it to the operator."""
+    uid = message.from_user.id
+    username = getattr(message.from_user, "username", "") or ""
+    text = " ".join(str(body or "").split())
+    if len(text) < 4:
+        bot.send_message(
+            message.chat.id,
+            "Please write a little more — one sentence is enough. "
+            "/cancel to stop.",
+        )
+        return
+
+    _reset(uid)
+    try:
+        db.add_feedback(uid, username, text)
+    except Exception:  # noqa: BLE001 - never lose the acknowledgement
+        logger.warning(
+            "Feedback write failed for telegram_id=%s", uid, exc_info=True
+        )
+        bot.send_message(
+            message.chat.id,
+            "⚠️ Could not save that just now. Please send /feedback again.",
+        )
+        return
+
+    bot.send_message(message.chat.id, FEEDBACK_THANKS, parse_mode="HTML")
+    _notify_owner_of_feedback(uid, username, text[:1500])
+    logger.info("Feedback stored for telegram_id=%s", uid)
+
+
+@bot.message_handler(commands=["feedback"])
+def cmd_feedback(message):
+    """Collect what collectors need, in their own words, for /feedback."""
+    uid = message.from_user.id
+    db.touch_user(uid, getattr(message.from_user, "username", "") or "")
+    parts = (message.text or "").split(maxsplit=1)
+    body = parts[1].strip() if len(parts) > 1 else ""
+    if body:
+        _save_feedback(message, body)
+        return
+    STATE[uid] = _new_state()
+    STATE[uid]["step"] = "feedback"
+    bot.send_message(message.chat.id, FEEDBACK_PROMPT, parse_mode="HTML")
 
 
 @bot.message_handler(commands=["premium"])
@@ -842,6 +922,10 @@ def handle_text(message):
             "(e.g. 08031234567 or +2348031234567).",
             parse_mode="HTML",
         )
+        return
+
+    if step == "feedback":
+        _save_feedback(message, text)
         return
 
     if step == "phone":

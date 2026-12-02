@@ -1,8 +1,8 @@
 """Search allowance per account, the paid-plan waitlist and /broadcast owner.
 
 Every account gets ``FREE_SEARCHES`` dossiers (10 by default). After that it
-needs SkipTrace Premium: ``PLAN_PRICE_NGN`` (₦200) for ``PLAN_DAYS`` (30) days,
-which carries ``PLAN_SEARCHES`` (20) dossiers.
+needs SkipTrace Premium: ``PLAN_PRICE_NGN`` (₦500) for ``PLAN_DAYS`` (30) days,
+which carries ``PLAN_SEARCHES`` (30) dossiers.
 
 No payment provider is connected. Payment is a manual transfer to the account
 in ``PAYMENT_*``, so the offer is a waitlist: the collector joins it, sends
@@ -119,7 +119,7 @@ def claim_payment(telegram_id, sender_name="") -> bool:
 
 
 def payment_block() -> str:
-    """Where to send the ₦200, from configuration only.
+    """Where to send the ₦500, from configuration only.
 
     The values are never written down in code or committed, so the operator can
     change banks without a release. With no account configured the offer stays
@@ -178,6 +178,7 @@ def stats_text() -> str:
             f"Conversion: <b>{rate:.1f}%</b> of accounts (go/no-go: 30%)",
             f"Associated-bank poll: {data['bank_yes']} yes · "
             f"{data['bank_no']} no",
+            f"Feedback messages: <b>{data['feedback']}</b>",
         )
     )
 

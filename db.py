@@ -112,6 +112,19 @@ def init_db() -> None:
             )
             """
         )
+        # Free-text feedback from collectors: what they need, what got in the
+        # way. One row per message, so nothing a user writes is overwritten.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS feedback (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                telegram_id INTEGER,
+                telegram_username TEXT,
+                body TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
         # One row per account that has ever messaged the bot. The plan columns
         # are the seam for a subscription later; today only the two counters
         # are read by access.py.
@@ -422,6 +435,23 @@ def resolve_claim(telegram_id) -> None:
         )
 
 
+def add_feedback(telegram_id, telegram_username, body) -> int:
+    """Store one message of collector feedback and return its row id."""
+    text = " ".join(str(body or "").split())[:1500]
+    if not telegram_id or not text:
+        return 0
+    touch_user(telegram_id, telegram_username or "")
+    with _connect() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO feedback (telegram_id, telegram_username, body)
+            VALUES (?, ?, ?)
+            """,
+            (int(telegram_id), (telegram_username or "").lstrip("@"), text),
+        )
+        return int(cursor.lastrowid)
+
+
 def stats() -> dict:
     """Counts behind the launch-demand decision.
 
@@ -462,6 +492,7 @@ def stats() -> dict:
             "active_paid": count(
                 "SELECT COUNT(*) FROM users WHERE paid_searches_left > 0"
             ),
+            "feedback": count("SELECT COUNT(*) FROM feedback"),
             "bank_yes": votes.get("yes", 0),
             "bank_no": votes.get("no", 0),
         }

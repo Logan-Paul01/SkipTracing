@@ -43,7 +43,7 @@ handful of curated public-profile checks.
 | `formatter.py` | Dossier layout, the profiles view, clipping and length trimming |
 | `banks.py` | Parked reader for published bank-account details; no longer wired to a button |
 | `access.py` | Free-search allowance, waitlist and manual-payment offer, usage stats, `/broadcast` owner |
-| `db.py` | SQLite usage counters (`searches`), accounts (`users`), `feature_votes`, `meta`, revenue export and backup |
+| `db.py` | SQLite usage counters (`searches`), accounts (`users`), `feature_votes`, `feedback`, `meta`, revenue export and backup |
 
 ## Dossier layout
 
@@ -107,7 +107,7 @@ whole cards from the bottom rather than slicing HTML mid-tag.
 ## Free searches and the paid-plan waitlist
 
 Every account gets **10 free searches**. After that, **SkipTrace Premium** is
-**₦200 for 30 days**, carrying up to **20 dossiers**. `FREE_SEARCHES`,
+**₦500 for 30 days**, carrying up to **30 dossiers**. `FREE_SEARCHES`,
 `PLAN_PRICE_NGN`, `PLAN_SEARCHES` and `PLAN_DAYS` change those numbers without
 a code change.
 
@@ -121,14 +121,14 @@ a code change.
   balance is left untouched. A company that exists is a finding, so the usual
   "person not found, business found" dossier still counts.
 - Each dossier is followed by one short receipt line (`🎟 9 of 10 free searches
-  left.` or `⭐ Premium · 18 of 20 searches left · renews 21 Dec.`).
+  left.` or `⭐ Premium · 28 of 30 searches left · renews 21 Dec.`).
 - A plan is a 30-day pass, not an auto-renewing subscription. When it lapses
-  the leftover searches go with it; a renewal starts a clean 20.
+  the leftover searches go with it; a renewal starts a clean 30.
 - **Payment is manual, and the paid plan is a waitlist for now.** Reaching the
   paywall or sending `/premium` adds the account to the `waitlist` table and
   shows the offer with the bank, account name and account number read from
   `PAYMENT_BANK`, `PAYMENT_ACCOUNT_NAME` and `PAYMENT_ACCOUNT_NUMBER`. The
-  collector transfers ₦200 and sends `/paid`, which asks for the **sender
+  collector transfers ₦500 and sends `/paid`, which asks for the **sender
   name** on the transfer (a receipt screenshot is accepted too). The claim
   reaches the operator as one card — username, Telegram ID, sender name — with
   **✅ Activate** and **❌ Not found** buttons. One tap grants the plan and
@@ -140,8 +140,7 @@ a code change.
   trace, dossiers delivered, waitlist size, payment claims, paid accounts
   (lifetime) and the paid conversion rate; it also reports dossiers with a
   record vs nothing found and the associated-bank poll (yes/no). The launch
-  rule: 30% of accounts paying ₦200 before the price moves and a bigger feature
-  is added. `/backup` (owner-only, hidden) sends a database copy and a revenue
+  rule: 30% of accounts paying before the price or plan is revisited. `/backup` (owner-only, hidden) sends a database copy and a revenue
   CSV to the operator's chat and deletes its temporary files, so the ledger is
   recoverable without SFTP.
 - **A claim is never lost.** A payment filed before the operator has claimed
@@ -150,10 +149,10 @@ a code change.
 - `users.purchases` is never reset, so a lapsed plan still counts in the
   lifetime paid figure.
 
-Why 20 rather than 50: a trace with a company is six Exa requests (about
-$0.05, ₦70), so 50 searches would cost roughly ₦3,500 in API credits against
-₦200 of revenue. Exa's free monthly credit (about 200 company traces) carries
-the launch; 20 per plan keeps ten paying users inside it.
+Why 30 rather than more: a trace with a company is six Exa requests (about
+$0.05, ₦70), so 30 searches cost roughly ₦2,100 in API credits against ₦500 of
+revenue. Exa's free monthly credit (about 200 company traces) carries the
+launch; 30 per plan keeps the first paying users inside it.
 
 ## Operator broadcast
 
@@ -363,7 +362,10 @@ it, send `/start`, and send `/trace` to run a search:
 - `/skip` — accept an empty company or city/state
 - `/plan` — remaining searches and which plan the account is on
 - `/cancel` — reset the conversation (also stops a `/broadcast` draft)
-- `/premium` — the ₦200 offer, the account to pay, and a waitlist place
+- `/premium` — the ₦500 offer, the account to pay, and a waitlist place
+- `/feedback` — tell the operator what you need: a missing feature, a field
+  that would help, or what got in the way. The note is stored and forwarded
+  to the operator.
 - `/paid` — the collector has transferred; asks for the sender name and sends the claim to the operator
 
 `/broadcast`, `/stats` and `/backup` exist but are deliberately undocumented in
@@ -393,8 +395,8 @@ EXA_API_KEY=your_exa_key
 | `EXA_API_KEY` | — | Enables the Exa engine |
 | `TAVILY_API_KEY` | — | Enables the Tavily engine (Exa still wins when both are set) |
 | `FREE_SEARCHES` | `10` | Free dossiers per account |
-| `PLAN_PRICE_NGN` | `200` | Launch plan price shown in the paywall |
-| `PLAN_SEARCHES` | `20` | Dossiers included in one plan period |
+| `PLAN_PRICE_NGN` | `500` | Launch plan price shown in the paywall |
+| `PLAN_SEARCHES` | `30` | Dossiers included in one plan period |
 | `PLAN_DAYS` | `30` | Length of one plan period |
 | `OWNER_ID` | — | Optional: locks `/broadcast` and `/stats` to one account |
 | `PAYMENT_BANK` | — | Bank printed in the Premium offer |

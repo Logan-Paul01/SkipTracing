@@ -60,10 +60,8 @@ FREE_SEARCHES = max(0, _int_env("FREE_SEARCHES", 10))
 
 # Launch plan: one price for one period and a hard cap on dossiers. No payment
 # provider is connected yet, so these numbers only appear in the paywall.
-# 20 searches keeps the worst case inside the free API credit; raise the cap
-# only after the provider bill is understood.
-PLAN_PRICE_NGN = max(0, _int_env("PLAN_PRICE_NGN", 200))
-PLAN_SEARCHES = max(0, _int_env("PLAN_SEARCHES", 20))
+PLAN_PRICE_NGN = max(0, _int_env("PLAN_PRICE_NGN", 500))
+PLAN_SEARCHES = max(0, _int_env("PLAN_SEARCHES", 30))
 PLAN_DAYS = max(1, _int_env("PLAN_DAYS", 30))
 
 # Optional pin for the hidden /broadcast command. When it is empty the first
