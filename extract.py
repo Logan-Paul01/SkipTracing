@@ -950,7 +950,19 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
             and not (company_named and _is_company_field_line(sentence))
         )
 
-        if relevant and not other_business:
+        # A number also needs an owner. "For bookings and inquiries: 0902
+        # 873 8295 ... @fykis_travel" on a stranger's post carries an office
+        # word and no name at all, and filing it as the subject's line is the
+        # false contact this dossier must not print. The sentence, or the page
+        # it came from, has to name the subject.
+        anchored = (
+            names_person
+            or company_here
+            or page_names_subject[index]
+            or (company_named and _is_company_field_line(sentence))
+        )
+
+        if relevant and not other_business and anchored:
             # A sentence that reports what it could not find, or that lists
             # numbers for other businesses or namesakes, is about those pages.
             # Its numbers are left out of the dossier rather than labelled.
