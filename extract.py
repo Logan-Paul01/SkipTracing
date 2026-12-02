@@ -913,9 +913,18 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
         # name itself belongs to some other business ("Grace Jacobs Farms
         # Limited" for "Jacobs Memoria Farms"); its numbers are nobody's here.
         names_person = any(token in low for token in person_tokens)
+        # A number is the company's only when the sentence names it exactly
+        # as typed. "Feyikemi Collection" and "Feyikemi Collections" are two
+        # businesses, and the plural form's line belongs to the other one; the
+        # plural tolerance is kept for prose fields, never for a phone number.
+        company_here = (
+            company_match(low, company_tokens)
+            if loose
+            else bool(company_tokens) and all(token in low for token in company_tokens)
+        )
         other_business = (
             any(token in low for token in company_tokens)
-            and not company_match(low, company_tokens)
+            and not company_here
             and not names_person
             # "Email: HQMA@matildagroup.com" carries one word of the name and
             # no more; it is the company's own line, not a stranger's.
@@ -940,7 +949,7 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
                 if input_digits and re.sub(r"\D", "", number) == input_digits:
                     # Already printed in the header as the subject's number.
                     continue
-                if _classify_phone(sentence, company_tokens, near=loose) == "company" or (
+                if company_here or _classify_phone(sentence, company_tokens, near=loose) == "company" or (
                     company_named and _is_company_field_line(sentence)
                 ):
                     bucket = company_phones
