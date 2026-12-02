@@ -298,6 +298,12 @@ can open. A field no source supports stays empty and the dossier says so.
   company or uses office words (office, desk, enquiries, hotline, branch,
   customer care…), as WhatsApp when the sentence says so, otherwise as the
   subject's. The number already printed in the header is suppressed.
+  A number also needs an owner: the sentence, or the page it was found on, has
+  to name the subject or the company. A page title is enough for a contact line
+  on that page ("Call us today on …", "Phone: …"), so a company's own site
+  still supplies its line even when the snippet never repeats the name, while
+  an unowned "For bookings and inquiries: …" on a stranger's post is dropped
+  rather than printed.
 - **Emails** — an address in a sentence naming the subject goes to the
   subject. A freemail address (gmail, yahoo, outlook, icloud, proton…) is never
   enough on its own: it is kept only when its sentence or its page names the

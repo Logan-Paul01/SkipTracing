@@ -130,6 +130,34 @@ COMPANY_FIELD_RE = re.compile(
 def _is_company_field_line(sentence: str) -> bool:
     return bool(COMPANY_FIELD_RE.match(str(sentence or "").strip()))
 
+
+# A snippet from the company's own page is often just the contact line - "Call
+# us today on 0803 ... to place your order" - with the name only in the page
+# title. Such a line still belongs to whoever the page is about.
+CONTACT_WORDS = (
+    "call",
+    "phone",
+    "telephone",
+    "tel",
+    "contact",
+    "reach",
+    "whatsapp",
+    "mobile",
+    "direct",
+    "booking",
+    "enquir",
+    "inquir",
+    "hotline",
+)
+
+
+def _is_contact_line(sentence: str) -> bool:
+    if _is_company_field_line(sentence):
+        return True
+    low = str(sentence or "").lower()
+    return any(word in low for word in CONTACT_WORDS)
+
+
 OFFICE_WORDS = (
     "office",
     "desk",
@@ -873,12 +901,14 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
     # The page a hit came from can name the subject even when the sentence
     # holding the address does not, so each sentence remembers its page too.
     page_names_subject: list[bool] = []
+    page_text: list[str] = []
 
     def _tag(sentences, kind: str, page: str = "") -> None:
         named = _names_subject(page.lower(), person_tokens)
         for sentence in sentences:
             tagged.append((sentence, kind))
             page_names_subject.append(named)
+            page_text.append(page.lower())
 
     _tag(_sentences(answer), "answer")
     for hit in hits or ():
@@ -920,6 +950,17 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
 
     for index, (sentence, kind) in enumerate(tagged):
         low = sentence.lower()
+        contact_line = _is_contact_line(sentence)
+        # A page that names the subject or the company owns its contact lines
+        # even when the line itself repeats no name. Phone lines only: a page
+        # carrying the name is not licence for every number on it.
+        person_page = page_names_subject[index] and contact_line
+        company_page = (
+            bool(company_tokens)
+            and contact_line
+            and _company_phone_match(page_text[index], company_tokens, near=loose)
+            and not any(word in low for word in PERSON_WORDS)
+        )
 
         relevant = (
             any(token in low for token in person_tokens)
@@ -930,6 +971,8 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
             # "Phone: +234 909 999 9343" on a line of its own, in an answer
             # that names the company, is the company's line.
             or (company_named and _is_company_field_line(sentence))
+            or person_page
+            or company_page
         )
 
         # A sentence that carries one word of the company name but not the
@@ -960,6 +1003,8 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
             or company_here
             or page_names_subject[index]
             or (company_named and _is_company_field_line(sentence))
+            or person_page
+            or company_page
         )
 
         if relevant and not other_business and anchored:
@@ -980,7 +1025,7 @@ def collect(input_ctx, answer: str = "", hits=()) -> dict:
                 if input_digits and re.sub(r"\D", "", number) == input_digits:
                     # Already printed in the header as the subject's number.
                     continue
-                if company_here or _classify_phone(sentence, company_tokens, near=loose) == "company" or (
+                if company_here or company_page or _classify_phone(sentence, company_tokens, near=loose) == "company" or (
                     company_named and _is_company_field_line(sentence)
                 ):
                     bucket = company_phones
